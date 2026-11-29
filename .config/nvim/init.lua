@@ -651,7 +651,7 @@ vim.api.nvim_create_autocmd('WinResized', {
 vim.api.nvim_create_autocmd('TextYankPost', {
 	desc = 'Highlight on yank',
 	callback = function()
-		vim.highlight.on_yank({ higroup = 'Visual', timeout = 300 })
+		vim.hl.on_yank({ higroup = 'Visual', timeout = 300 })
 	end,
 	group = user_group,
 	pattern = '*',
@@ -671,7 +671,7 @@ vim.api.nvim_create_autocmd('LspAttach', {
 		-- re-assert conform's formatexpr; vim.lsp.set_defaults() overrides it on every attach
 		vim.bo[args.buf].formatexpr = "v:lua.require'conform'.formatexpr()"
 		local nset = function(keys, func, desc)
-			vim.keymap.set('n', keys, func, { buffer = args.buf, silent = true, desc = desc })
+			vim.keymap.set('n', keys, func, { buf = args.buf, silent = true, desc = desc })
 		end
 		nset('gD', vim.lsp.buf.declaration, 'LSP: goto declaration')
 		nset('gd', vim.lsp.buf.definition, 'LSP: goto definition')

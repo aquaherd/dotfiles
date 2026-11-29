@@ -179,7 +179,7 @@ vim.api.nvim_create_autocmd('LspAttach', {
 	group = user_group,
 	callback = function(args)
 		local C = function(cmd) return "<Cmd>" .. cmd .. "<CR>" end
-		local nmpb = function(key, cmd, desc) vim.keymap.set('n', key, cmd, { desc = desc, buffer = args.buf }) end
+		local nmpb = function(key, cmd, desc) vim.keymap.set('n', key, cmd, { desc = desc, buf = args.buf }) end
 		nmpb('\\O', C("lua MiniDiff.toggle_overlay()"), 'toggle diff overlay')
 		nmpb('\\H', toggle_hints, 'toggle hints')
 		nmpb('gD', vim.lsp.buf.declaration, 'go to declaration')
