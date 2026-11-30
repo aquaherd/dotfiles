@@ -12,6 +12,11 @@ if has_zk then
 end
 vim.pack.add(plugins)
 
+-- `:PackUpdate [plugin...]` — thin wrapper over the native updater
+vim.api.nvim_create_user_command('PackUpdate', function(opts)
+	vim.pack.update(#opts.fargs > 0 and opts.fargs or nil)
+end, { nargs = '*', desc = 'Update plugins (vim.pack.update)' })
+
 -- Early setup
 vim.g.mapleader = ' '       -- default
 vim.g.maplocalleader = ' '  -- default
