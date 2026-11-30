@@ -34,4 +34,13 @@ case "${DESKTOP:-}" in
     ;;
 esac
 
+log "setting Neovim as the default editor"
+if [ -e /usr/local/bin/editor ] || [ -L /usr/local/bin/editor ]; then
+  if [ ! -L /usr/local/bin/editor ] || [ "$(readlink /usr/local/bin/editor)" != /usr/bin/nvim ]; then
+    die "refusing to replace unmanaged /usr/local/bin/editor"
+  fi
+fi
+as_root mkdir -p /usr/local/bin
+as_root ln -sfn /usr/bin/nvim /usr/local/bin/editor
+configure_neovim_environment /usr/bin/nvim
 log "alpine flavor complete"

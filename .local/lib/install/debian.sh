@@ -50,4 +50,8 @@ if ! has fd && has fdfind; then
 fi
 
 install_neovim_tarball
+log "setting Neovim as the editor alternative"
+as_root update-alternatives --install /usr/bin/editor editor /usr/local/bin/nvim 100
+as_root update-alternatives --set editor /usr/local/bin/nvim
+configure_neovim_environment /usr/local/bin/nvim
 log "debian flavor complete"

@@ -5,7 +5,7 @@ Possibly not worth much, however an attempt at modularity and portability is mad
 ## bootstrap
 
 `~/.local/bin/bootstrap` brings up these dotfiles on a fresh machine and installs
-the base toolchain (latest stable Neovim, ripgrep, fzf, fd, zoxide). It is
+the base toolchain (Neovim, ripgrep, fzf, fd, zoxide). It is
 idempotent and safe to re-run.
 
 ```sh
@@ -34,6 +34,14 @@ new `<flavor>.sh` there.
 | `debian`         | apt             | official prebuilt tarball    |
 | `alpine`         | apk             | packaged                     |
 | `macos-macports` | MacPorts        | packaged (`port install`)    |
+
+On Debian, the official stable Neovim bundle lives in `/opt/dotfiles-neovim`,
+with `/usr/local/bin/nvim` linking to it; `/opt` keeps the self-contained
+release separate from package-managed files. Alpine uses its native package,
+which provides `/usr/bin/nvim`. Both configure the `editor` command and set
+`EDITOR` and `VISUAL` for new login sessions. Debian uses `update-alternatives`;
+Alpine uses `/usr/local/bin/editor`. User-specific settings can override these
+defaults, and existing sessions must be restarted.
 
 The repo is a bare-repo dotfiles layout: git dir at `~/.cfg`, work-tree `~`, alias
 `cfg='git --git-dir=$HOME/.cfg --work-tree=$HOME'` (see `.bashrc.d/shared-aliases.sh`).
