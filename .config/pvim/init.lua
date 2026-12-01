@@ -53,7 +53,6 @@ local specs = {
 	-- status / misc
 	gh('nvim-lualine/lualine.nvim'),
 	gh('minamorl/nvim-clean-paste'),
-	gh('norcalli/nvim-colorizer.lua'),
 	gh('folke/which-key.nvim'),
 }
 if has_auto_dark then table.insert(specs, gh('f-person/auto-dark-mode.nvim')) end
@@ -119,8 +118,7 @@ require('gitsigns').setup()
 require('neogit').setup({})
 require('neo-tree').setup({ sources = { 'filesystem', 'buffers', 'git_status', 'netman.ui.neo-tree' } })
 require('toggleterm').setup()
-require('fidget').setup({})
-require('colorizer').setup()
+require('fidget').setup({ notification = { override_vim_notify = true, }, })
 
 -- telescope
 local l = require("telescope.actions.layout")
