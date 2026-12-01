@@ -71,6 +71,53 @@ vim.api.nvim_create_user_command('PackUpdate', function(opts)
 	vim.pack.update(#opts.fargs > 0 and opts.fargs or nil)
 end, { nargs = '*', desc = 'Update plugins (vim.pack.update)' })
 
+-- `:PackClean[!]` — delete plugin installations that are no longer in `specs`.
+-- `vim.pack` never prunes on its own: dropping a spec only stops the plugin
+-- from being loaded. `vim.pack.get()` also lists directories found on disk
+-- (and lockfile entries not installed yet), so stray installs are caught too.
+local function pack_orphans()
+	local plugs = vim.pack.get()
+	local n_active = #vim.iter(plugs):filter(function(p) return p.active end):totable()
+	-- Safety: if `vim.pack.add()` failed half way (bad clone, no remote, ...),
+	-- every installed plugin would look orphaned. Refuse to prune in that case.
+	if n_active ~= #specs then
+		error(('vim.pack.add() registered %d of %d specs; refusing to prune'):format(n_active, #specs))
+	end
+	return vim
+		.iter(plugs)
+		:filter(function(p) return not p.active end)
+		:map(function(p) return p.spec.name end)
+		:totable()
+end
+
+vim.api.nvim_create_user_command('PackClean', function(opts)
+	local done, orphans = pcall(pack_orphans)
+	if not done then
+		vim.notify('PackClean: ' .. tostring(orphans), vim.log.levels.ERROR)
+		return
+	end
+	if #orphans == 0 then
+		vim.notify('PackClean: no orphaned plugins', vim.log.levels.INFO)
+		return
+	end
+	table.sort(orphans)
+	local dir = vim.fs.joinpath(vim.fn.stdpath('data'), 'site', 'pack', 'core', 'opt')
+	if not opts.bang then
+		local prompt = ('PackClean: delete %d orphaned plugin(s) from %s?\n\n%s')
+			:format(#orphans, dir, table.concat(orphans, '\n'))
+		if vim.fn.confirm(prompt, '&Delete\n&Cancel', 2) ~= 1 then
+			vim.notify('PackClean: aborted', vim.log.levels.INFO)
+			return
+		end
+	end
+	local ok, err = pcall(vim.pack.del, orphans)
+	if not ok then
+		vim.notify('PackClean: ' .. tostring(err), vim.log.levels.ERROR)
+		return
+	end
+	vim.notify(('PackClean: removed %s'):format(table.concat(orphans, ', ')), vim.log.levels.INFO)
+end, { bang = true, desc = 'Delete installed plugins no longer in `specs`' })
+
 -- keymaps (lazy's `keys` entries; eager loading needs no stub handler)
 local map = function(lhs, rhs, desc) vim.keymap.set('n', lhs, rhs, { desc = desc }) end
 -- git
