@@ -43,14 +43,35 @@ host = sys.argv[1]
 port = sys.argv[2]
 workdir = sys.argv[3]
 
-proc = subprocess.run(
-    ["openssl", "s_client", "-showcerts", "-connect", f"{host}:{port}", "-servername", host],
-    input=b"",
-    stdout=subprocess.PIPE,
-    stderr=subprocess.DEVNULL
-)
+def proxy_for(host):
+    # Use the HTTPS proxy from the environment unless NO_PROXY excludes the host.
+    proxy = (os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY")
+             or os.environ.get("http_proxy") or os.environ.get("HTTP_PROXY") or "")
+    if not proxy:
+        return None
+    no_proxy = os.environ.get("no_proxy") or os.environ.get("NO_PROXY") or ""
+    for entry in [e.strip().lstrip(".") for e in no_proxy.split(",") if e.strip()]:
+        if entry == "*" or host == entry or host.endswith("." + entry):
+            return None
+    hostport = re.sub(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", "", proxy).split("/")[0]
+    hostport = hostport.rsplit("@", 1)[-1]  # drop any user:password
+    return hostport or None
 
-output = proc.stdout.decode("utf-8", errors="replace")
+def run_s_client(extra_args):
+    cmd = ["openssl", "s_client", "-showcerts", "-connect", f"{host}:{port}",
+           "-servername", host] + extra_args
+    proc = subprocess.run(cmd, input=b"", stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL)
+    return proc.stdout.decode("utf-8", errors="replace")
+
+# Try through the proxy first (openssl ignores proxy env vars, so -proxy is needed
+# there); fall back to a direct connection if no proxy is configured or it fails.
+output = ""
+proxy_hp = proxy_for(host)
+if proxy_hp:
+    output = run_s_client(["-proxy", proxy_hp])
+if "-----BEGIN CERTIFICATE-----" not in output:
+    output = run_s_client([])
 certs = []
 curr = []
 in_cert = False
