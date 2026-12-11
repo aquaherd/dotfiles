@@ -3,12 +3,16 @@
 -- Run `:restart` after changing specs, `vim.pack.update()` to update.
 -- zk-nvim is only loaded when the `zk` CLI is available.
 local has_zk = vim.fn.executable('zk') == 1
-
+-- timewarrior.nvim is only loaded when timew executable is available
+local has_timew = vim.fn.executable('timew') == 1
 local plugins = {
 	{ src = 'https://github.com/echasnovski/mini.nvim' },
 }
 if has_zk then
 	table.insert(plugins, { src = 'https://github.com/zk-org/zk-nvim' })
+end
+if has_timew then
+	table.insert(plugins, { src = 'https://github.com/aquaherd/timewarrior.nvim' })
 end
 vim.pack.add(plugins)
 
@@ -36,6 +40,7 @@ require('mini.basics').setup({ mappings = { windows = true } })
 require('mini.completion').setup()
 
 local miniclue = require('mini.clue')
+local clue_timew = has_timew and { mode = 'n', keys = '<leader>t', desc = 'timewarrior' } or {}
 miniclue.setup({
 	triggers = {
 		-- Leader triggers
@@ -75,6 +80,7 @@ miniclue.setup({
 		miniclue.gen_clues.registers(),
 		miniclue.gen_clues.windows(),
 		miniclue.gen_clues.z(),
+	        clue_timew,
 	},
 })
 
@@ -169,7 +175,10 @@ nmp('<leader>o', C("Pick oldfiles"), 'Pick Oldfiles')
 nmp('<leader>n', C("lua MiniNotify.show_history()"), 'Show notifications')
 nmp('<leader>r', C("Pick resume"), 'Pick resume')
 nmp('<leader>u', C('e ++ff=dos | set ff=unix | w!'), 'Save dos2unix')
-
+if has_timew then
+	nmp('<leader>td', C("TimewarriorToday"), "timew today")
+	nmp('<leader>te', C("TimewarriorStop"), "timew stop")
+end
 -- autocommands
 local user_group = vim.api.nvim_create_augroup('UserCommands', { clear = true })
 -- lsp buffer attached
@@ -183,7 +192,6 @@ end
 vim.api.nvim_create_autocmd('LspAttach', {
 	group = user_group,
 	callback = function(args)
-		local C = function(cmd) return "<Cmd>" .. cmd .. "<CR>" end
 		local nmpb = function(key, cmd, desc) vim.keymap.set('n', key, cmd, { desc = desc, buf = args.buf }) end
 		nmpb('\\O', C("lua MiniDiff.toggle_overlay()"), 'toggle diff overlay')
 		nmpb('\\H', toggle_hints, 'toggle hints')
