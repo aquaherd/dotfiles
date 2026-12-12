@@ -141,6 +141,9 @@ chroot_upgrade_all()
 	done
 	if command -v flatpak > /dev/null; then
 		flatpak update -y || result=1
+		if [ "$result" = "0" ]; then
+			flatpak uninstall --unused --assumeyes || result=1
+		fi
 	fi
 	return "$result"
 }
