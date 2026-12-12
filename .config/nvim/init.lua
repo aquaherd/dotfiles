@@ -1,476 +1,344 @@
+-- pvim profile: ~/.config/nvim carried over to native `vim.pack`, minus
+--   * the completion engine (nvim-cmp + LuaSnip + cmp-* sources) -> built-in LSP completion
+--   * agentic.nvim
+--   * the nvim-treesitter plugin (22 MB + 12 MB of compiled parsers + a C
+--     toolchain on install/update). Highlighting and folds come from Neovim's
+--     built-in runtime, falling back to LSP semantic tokens / folding ranges.
 -- first things first
+-- cache compiled Lua modules (matters because every plugin loads at startup)
+vim.loader.enable()
 local g = vim.g
 local opt = vim.opt
 local o = vim.o
 g.mapleader = ' '
 g.maplocalleader = ' '
-g.virtTextShow = true
-opt.termguicolors = true   -- must be set before colorscheme loads
--- package manager
-local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
----@diagnostic disable-next-line: undefined-field
-if not vim.uv.fs_stat(lazypath) then
-	vim.fn.system({ "git", "clone", "--filter=blob:none", "https://github.com/folke/lazy.nvim.git",
-		"--branch=stable", lazypath, })
+o.termguicolors = true     -- must be set before colorscheme loads
+-- Compatibility shim for plugins still calling the deprecated vim.F.if_nil.
+if vim.nonnil and vim.F and vim.F.if_nil then
+	vim.F.if_nil = vim.nonnil
 end
-vim.opt.rtp:prepend(lazypath)
-local is_mac = vim.fn.has("mac") == 1
-local ft = {
-	dap = { cppdbg = { 'c', 'cpp' } },
-	fmt = { sh = { "shfmt" } },
-	lsp = vim.list_extend({ 'c', 'cpp', 'lua', 'python', 'sh' }, is_mac and { 'swift' } or {}),
-	lsps = vim.list_extend({ 'bashls', 'clangd', 'lua_ls', 'copilot' }, is_mac and { 'sourcekit' } or {}),
-	ts = { 'bash', 'sh', 'c', 'cpp', 'jsonc', 'lua', 'python' },
-}
--- vimdoc/markdown: nvim 0.12's ftplugin auto-starts treesitter for help/markdown/lua/query
--- files, so missing parsers there would abort the FileType chain (and LSP attach) too.
--- (jsonc has no own parser on the main branch; json parser covers .jsonc via a register below.)
-local ts_parsers = { 'bash', 'c', 'cpp', 'json', 'lua', 'markdown', 'python', 'query', 'vimdoc' }
--- plugins
-require("lazy").setup({
+-- plugin manager: native `vim.pack` (Neovim 0.12+)
+-- Plugins live in stdpath('data')/site/pack/core/opt and are all loaded at
+-- startup: this profile trades lazy loading for a dependency-free setup.
+-- `:PackUpdate` syncs from source, `:restart` picks up the new code.
+local is_mac = vim.fn.has('mac') == 1
+local fmt_by_ft = { sh = { 'shfmt' } } -- conform
+local lsp_clients = vim.list_extend({ 'bashls', 'clangd', 'lua_ls' }, is_mac and { 'sourcekit' } or {})
+
+-- lazy's `cond`: only install/load what this machine can actually use
+local has_auto_dark = not (vim.fn.has('linux') == 1 or vim.fn.has('bsd') == 1)
+	or vim.fn.executable('dbus-send') == 1
+local has_timew = vim.fn.executable('timew') == 1
+
+local gh = function(repo) return 'https://github.com/' .. repo .. '.git' end
+local specs = {
+	-- theme first: `colors/` must be resolvable before the :colorscheme below
+	gh('olimorris/onedarkpro.nvim'),
+	-- base
+	gh('nvim-lua/plenary.nvim'),
+	gh('nvim-tree/nvim-web-devicons'),
+	gh('echasnovski/mini.icons'),
 	-- git
-	{
-		'lewis6991/gitsigns.nvim',
-		dependencies = { 'nvim-lua/plenary.nvim' },
-		event = { "VimEnter" },
-		keys = {
-			{ '<leader>cg', ":Gitsigns setqflist<cr>", desc = "git changes" },
-			{ '[c',         ":Gitsigns prev_hunk<cr>", desc = "prev hunk" },
-			{ ']c',         ":Gitsigns next_hunk<cr>", desc = "next hunk" },
-		},
-		config = true
-	},
-	{
-		"NeogitOrg/neogit",
-		ft = ft.lsp,
-		dependencies = {
-			"nvim-lua/plenary.nvim", -- required
-			"sindrets/diffview.nvim", -- optional - Diff integration
-			"nvim-telescope/telescope.nvim", -- optional
-		},
-		keys = { { 'go', ":Neogit kind=auto<cr>", desc = "git open" }, },
-		config = true
-	},
-	--telescope
-	{
-		'nvim-telescope/telescope.nvim',
-		dependencies = { 'nvim-lua/plenary.nvim',
-			'jvgrootveld/telescope-zoxide',
-			'nvim-telescope/telescope-ui-select.nvim'
-		},
-		event = { "VimEnter" },
-		keys = {
-			{ '<leader><space>', ":Telescope<cr>", desc = "telescope" },
-			{ '<leader>F', ":Telescope find_files<cr>", desc = "ts: Find files" },
-			{ '<leader>G', ":Telescope live_grep<cr>", desc = "ts: Live grep" },
-			{ '<leader>W', ":Telescope lsp_dynamic_workspace_symbols<cr>", desc = "LSP: Workspace symbols" },
-			{ '<leader>b',       ":Telescope buffers<cr>", desc = "ts: buffers" },
-			{ '<leader>o', ":Telescope oldfiles<cr>", desc = "ts: oldfiles" },
-			{ '<leader>R', ":Telescope resume<cr>", desc = "ts: resume" },
-			{ '<leader>s', ":Telescope lsp_document_symbols<cr>", desc = "LSP: Document Symbols" },
-			{ '<leader>z', ":Telescope zoxide list<cr>", desc = "ts: zoxide list" },
-		},
-		config = function()
-			local l = require("telescope.actions.layout")
-			local t = require('telescope')
-			t.setup {
-				defaults = {
-					mappings = {
-						n = { ["<M-p>"] = l.toggle_preview },
-						i = { ["<M-p>"] = l.toggle_preview },
-					},
-					file_ignore_patterns = { "%.jpg", "%.jpeg", "%.png", "%.otf", "%.ttf", ".git" },
-					prompt_prefix = "   ",
-					selection_caret = "  ",
-					entry_prefix = "  ",
-					layout_strategy = "flex",
-					layout_config = { horizontal = { preview_width = 0.6, }, },
-				},
-				extensions = {
-					zoxide = {},
-					["ui-select"] = { require("telescope.themes").get_dropdown { }}
-				},
-			}
-			t.load_extension("ui-select")
-			t.load_extension("zoxide")
-		end
-	},
-	-- treesitter
-	{
-		"nvim-treesitter/nvim-treesitter",
-		branch = "main",
-		lazy = false,
-		-- lazy.nvim only loads the plugin before `:`-prefixed builds, not plain functions.
-		-- Without the `:`, TSInstall doesn't exist yet during install and the build silently
-		-- fails => no parsers => nvim 0.12's ftplugin then aborts the FileType chain (and
-		-- with it, vim.lsp.enable's attach autocmd) on every buffer.
-		-- Use TSInstall (not TSUpdate: with `missing=true` it only touches already-installed parsers).
-		build = ":TSInstall " .. table.concat(ts_parsers, " "),
-		config = function()
-			require("nvim-treesitter").setup()
-			vim.treesitter.language.register("bash", "sh")
-			vim.treesitter.language.register("json", "jsonc") -- .json is mapped to filetype jsonc
-			-- Start highlighting explicitly
-			vim.api.nvim_create_autocmd("FileType", {
-				group = vim.api.nvim_create_augroup("ts-auto-start", {}),
-				callback = function(ctx)
-					local lang = nil
-					if vim.bo[ctx.buf].filetype == "sh" then
-						lang = "bash"
-						vim.bo[ctx.buf].syntax = "sh"
-					end
-					pcall(vim.treesitter.start, ctx.buf, lang)
-				end,
-			})
-			-- Indent / fold (optional)
-			vim.api.nvim_create_autocmd("FileType", {
-				group = vim.api.nvim_create_augroup("ts-indent", {}),
-				callback = function(ctx)
-					if vim.tbl_contains({ "c", "cpp" }, vim.bo[ctx.buf].filetype) then
-						vim.bo[ctx.buf].indentexpr = ""
-						vim.bo[ctx.buf].cindent = true
-						return
-					end
-					vim.bo[ctx.buf].indentexpr = "v:lua.require'nvim-treesitter'.indentexpr()"
-				end,
-			})
-			vim.wo.foldmethod = "expr"
-			vim.wo.foldexpr = "v:lua.vim.treesitter.foldexpr()"
-		end,
-	},
-	-- Side panes
-	{
-		'nvim-neo-tree/neo-tree.nvim',
-		dependencies = { 'nvim-lua/plenary.nvim', 'nvim-tree/nvim-web-devicons', 'MunifTanjim/nui.nvim', 'miversen33/netman.nvim' },
-		opts = { sources = { 'filesystem', 'buffers', 'git_status', 'netman.ui.neo-tree' } },
-		cmd = { 'Neotree' }
-	},
-	{
-		'akinsho/toggleterm.nvim',
-		config = true,
-		cmd = 'ToggleTerm',
-		keys = {
-			{ '<A-t>',     ":ToggleTerm<cr>", desc = "toggle terminal" },
-			{ '<leader>T', ":ToggleTerm<cr>", desc = "toggle terminal" },
-		}
-	},
-	{
-		'stevearc/aerial.nvim',
-		ft = ft.ts,
-		dependencies = { 'nvim-tree/nvim-web-devicons' },
-		config = function()
-			local kmap=vim.api.nvim_buf_set_keymap
-			require('aerial').setup(
-				{
-					backends = { "treesitter" },
-					on_attach = function(bufnr)
-						kmap(bufnr, 'n', '<leader>az', '<cmd>AerialToggle!<CR>', {})
-						kmap(bufnr, 'n', '{', '<cmd>AerialPrev<CR>', {})
-						kmap(bufnr, 'n', '}', '<cmd>AerialNext<CR>', {})
-					end
-				})
-		end
-	},
-	{
-		"carlos-algms/agentic.nvim",
-		cond = function()
-			return vim.fn.executable('goose') == 1
-				or vim.fn.executable('opencode') == 1
-				or vim.fn.executable('pi-acp') == 1
-				or vim.fn.executable('copilot') == 1
-		end,
-		opts = {
-			-- Default ACP provider. goose, opencode, pi and copilot all speak the
-			-- Agent Client Protocol; switch between them with <leader>as.
-			provider = "goose-acp",
-			provider_switcher = {
-				-- only list providers whose CLI is actually installed
-				hide_unhealthy_providers = true,
-			},
-		},
-		-- these are just suggested keymaps; customize as desired
-		keys = {
-			{
-				"<C-\\>",
-				function() require("agentic").toggle() end,
-				mode = { "n", "v"},
-				desc = "Toggle Agentic Chat"
-			},
-			{
-				"<C-'>",
-				function() require("agentic").add_selection_or_file_to_context() end,
-				mode = { "n", "v" },
-				desc = "Add file or selection to Agentic to Context"
-			},
-			{
-				"<leader>an",
-				function() require("agentic").new_session() end,
-				mode = { "n", "v"},
-				desc = "New Agentic Session"
-			},
-			{
-				"<leader>as",
-				function() require("agentic").switch_provider() end,
-				mode = { "n", "v"},
-				desc = "Switch Agentic provider (goose/opencode/pi/copilot)"
-			},
-			{
-				"<leader>ap",
-				function() require("agentic").new_session_with_provider() end,
-				mode = { "n", "v"},
-				desc = "New Agentic session with provider picker"
-			},
-			{
-				"<A-i>r", -- ai Restore
-				function()
-					require("agentic").restore_session()
-				end,
-				desc = "Agentic Restore session",
-				silent = true,
-				mode = { "n", "v"},
-			},
-			{
-				"<leader>ad", -- ai Diagnostics
-				function()
-					require("agentic").add_current_line_diagnostics()
-				end,
-				desc = "Add current line diagnostic to Agentic",
-				mode = { "n" },
-			},
-			{
-				"<leader>aD", -- ai all Diagnostics
-				function()
-					require("agentic").add_buffer_diagnostics()
-				end,
-				desc = "Add all buffer diagnostics to Agentic",
-				mode = { "n" },
-			},
-		},
-	},
+	gh('lewis6991/gitsigns.nvim'),
+	gh('NeogitOrg/neogit'),
+	gh('sindrets/diffview.nvim'),
+	-- pickers
+	gh('nvim-telescope/telescope.nvim'),
+	gh('jvgrootveld/telescope-zoxide'),
+	gh('nvim-telescope/telescope-ui-select.nvim'),
+	-- side panes
+	gh('nvim-neo-tree/neo-tree.nvim'),
+	gh('MunifTanjim/nui.nvim'),
+	gh('miversen33/netman.nvim'),
+	gh('akinsho/toggleterm.nvim'),
+	gh('stevearc/aerial.nvim'),
 	-- lsp
-	{ 'j-hui/fidget.nvim', ft = ft.lsp, config = true },
-	{
-		'hrsh7th/nvim-cmp',
-		event = "InsertEnter",
-		dependencies = { 'hrsh7th/cmp-nvim-lsp', 'L3MON4D3/LuaSnip', 'saadparwaiz1/cmp_luasnip',
-			'hrsh7th/cmp-buffer', 'hrsh7th/cmp-omni', 'aquaherd/timewarrior.nvim' },
-		opts = function() -- nvim-cmp setup
-			local cmp = require 'cmp'
-			local luasnip = require 'luasnip'
-			luasnip.config.setup {}
-			cmp.setup {
-				snippet = {
-					expand = function(args)
-						luasnip.lsp_expand(args.body)
-					end,
-				},
-				mapping = cmp.mapping.preset.insert {
-					['<C-d>'] = cmp.mapping.scroll_docs(-4),
-					['<C-f>'] = cmp.mapping.scroll_docs(4),
-					['<Esc>'] = cmp.mapping.abort(),
-					['<C-Space>'] = cmp.mapping.complete {},
-					['<CR>'] = cmp.mapping.confirm {
-						behavior = cmp.ConfirmBehavior.Replace,
-						select = true,
-					},
-					['<Tab>'] = cmp.mapping(function(fallback)
-						if cmp.visible() then
-							cmp.select_next_item()
-						elseif luasnip.expand_or_jumpable() then
-							luasnip.expand_or_jump()
-						else
-							fallback()
-						end
-					end, { 'i', 's' }),
-					['<S-Tab>'] = cmp.mapping(function(fallback)
-						if cmp.visible() then
-							cmp.select_prev_item()
-						elseif luasnip.jumpable(-1) then
-							luasnip.jump(-1)
-						else
-							fallback()
-						end
-					end, { 'i', 's' }),
-				},
-				sources = {
-					{ name = 'buffer' },
-					{ name = 'luasnip' },
-					{ name = 'nvim_lsp' },
-				},
-			}
-			cmp.setup.filetype("timewarrior", {
-				sources = cmp.config.sources({
-					{ name = "omni" },
-					{ name = "buffer" },
-				}),
-			})
-		end
-	},
-	{
-		'stevearc/conform.nvim',
-		ft = vim.tbl_keys(ft.fmt),
-		opts = {
-			formatters_by_ft = ft.fmt,
-			default_format_opts = { lsp_format = "fallback" },
-		},
-		init = function()
-			-- make = / =% / =G use conform (which uses LSP for lua/c/cpp)
-			vim.o.formatexpr = "v:lua.require'conform'.formatexpr()"
-		end,
-	},
-	-- status
-	{
-		'nvim-lualine/lualine.nvim',
-		dependencies = { 'nvim-tree/nvim-web-devicons', 'aquaherd/timewarrior.nvim' },
-		event = "VeryLazy",
-		opts = {
-			options = { globalstatus = true, component_separators = '', section_separators = '' },
-			extensions = { 'aerial', 'fugitive', 'toggleterm', 'quickfix' },
-			sections = {
-				lualine_c = { 'hostname', { 'filename', path = 1 }, 'aerial' },
-				lualine_y = { 'progress', 'timewarrior' }
-			}
-		}
-	},
-	-- theme
-	{
-		'olimorris/onedarkpro.nvim',
-		priority = 1000,
-		config = function()
-			require('onedarkpro').setup({
-				options = { transparency = false },
-			})
-			local function apply_theme()
-				local ok, err = pcall(function()
-					if vim.o.background == 'dark' then
-						vim.cmd.colorscheme('onedark')
-					else
-						vim.cmd.colorscheme('onelight')
-					end
-				end)
-				if not ok then vim.notify('onedarkpro: ' .. err, vim.log.levels.WARN) end
+	gh('j-hui/fidget.nvim'),
+	gh('stevearc/conform.nvim'),
+	-- status / misc
+	gh('nvim-lualine/lualine.nvim'),
+	gh('minamorl/nvim-clean-paste'),
+	gh('folke/which-key.nvim'),
+}
+if has_auto_dark then table.insert(specs, gh('f-person/auto-dark-mode.nvim')) end
+if has_timew then table.insert(specs, gh('aquaherd/timewarrior.nvim')) end
+vim.pack.add(specs)
+
+-- lazy's `performance.rtp.disabled_plugins`, natively (before $VIMRUNTIME is sourced)
+for _, name in ipairs({
+	'gzip', 'matchit', 'matchparen', 'netrwPlugin', 'tarPlugin', 'tutor', 'zipPlugin',
+}) do
+	vim.g['loaded_' .. name] = 1
+end
+
+-- `:PackUpdate [plugin...]` — thin wrapper over the native updater
+vim.api.nvim_create_user_command('PackUpdate', function(opts)
+	vim.pack.update(#opts.fargs > 0 and opts.fargs or nil)
+end, { nargs = '*', desc = 'Update plugins (vim.pack.update)' })
+
+-- `:PackClean[!]` — delete plugin installations that are no longer in `specs`.
+-- `vim.pack` never prunes on its own: dropping a spec only stops the plugin
+-- from being loaded. `vim.pack.get()` also lists directories found on disk
+-- (and lockfile entries not installed yet), so stray installs are caught too.
+local function pack_orphans()
+	local plugs = vim.pack.get()
+	local n_active = 0
+	local orphans = {}
+	for _, plugin in ipairs(plugs) do
+		local is_active = rawget(plugin, 'active') == true
+		if is_active then
+			n_active = n_active + 1
+		else
+			local spec = rawget(plugin, 'spec')
+			local name = type(spec) == 'table' and spec.name or rawget(plugin, 'name')
+			if type(name) == 'string' and name ~= '' then
+				table.insert(orphans, name)
 			end
-			apply_theme()
-			vim.api.nvim_create_autocmd('OptionSet', {
-				pattern = 'background',
-				callback = apply_theme,
-			})
 		end
-	},
-	{
-		'f-person/auto-dark-mode.nvim',
-		priority = 999,
-		cond = function()
-			if vim.fn.has("linux") == 1 or vim.fn.has("bsd") == 1 then
-				return vim.fn.executable('dbus-send') == 1
-			end
-			return true -- windows and macos have desktop anyway
-		end,
-		opts = {
-			set_dark_mode  = function() vim.o.background = 'dark' end,
-			set_light_mode = function() vim.o.background = 'light' end,
-			update_interval = 3000,
-		},
-	},
-	-- misc
-	{
-		'aquaherd/timewarrior.nvim',
-		cond = function() return vim.fn.executable('timew') == 1 end,
-	},
-	{
-		"minamorl/nvim-clean-paste",
-		keys = {
-			{ 'p', ":lua require('nvim-clean-paste').custom_paste()<cr>", desc = "git changes" },
-		},
-	},
-	{
-		'norcalli/nvim-colorizer.lua',
-		config = true,
-		cmd = 'ColorizerToggle',
-	},
-	{
-		'folke/which-key.nvim',
-		event = "VeryLazy",
-		dependencies = { 'nvim-tree/nvim-web-devicons' },
-		config = function()
-			local wk = require("which-key")
-			if g.neovide then
-				local zm = function() g.neovide_scale_factor = g.neovide_scale_factor - 0.1 end
-				local zp = function() g.neovide_scale_factor = g.neovide_scale_factor + 0.1 end
-				local zr = function() g.neovide_scale_factor = 1 end
-				local fs = function() g.neovide_fullscreen = not g.neovide_fullscreen end
-				wk.add({
-					{ "<C-ScrollWheelDown>", zm, desc = "neovide: zoom --" },
-					{ "<C-ScrollWheelUp>",   zp, desc = "neovide: zoom ++" },
-					{ "zm",                  zm, desc = "neovide: zoom --" },
-					{ "zp",                  zp, desc = "neovide: zoom ++" },
-					{ "zr",                  zr, desc = "neovide: zoom reset" },
-					{ "<F11>",               fs, desc = "neovide: toggle fullscreen" },
-				})
-			end
-			wk.add({
-				{
-					mode = { "n" }, --normal mode
-					{ "\\b",":let &background=(&background==#'dark'?'light':'dark')<cr>",desc="toggle background" },
-					{ "<A-down>",   ":wincmd j<cr>",       desc = "window down" },
-					{ "<A-left>",   ":wincmd h<cr>",       desc = "window left" },
-					{ "<A-right>",  ":wincmd l<cr>",       desc = "window right" },
-					{ "<A-up>",     ":wincmd k<cr>",       desc = "window up" },
-					{ "<AS-down>",  ":wincmd -<cr>",       desc = "resize window down" },
-					{ "<AS-left>",  ":wincmd <<cr>",       desc = "resize window left" },
-					{ "<AS-right>", ":wincmd ><cr>",       desc = "resize window right" },
-					{ "<AS-up>",    ":wincmd +<cr>",       desc = "resize window up" },
-					{ "<C-n>",      ":cnext<cr>",          desc = "qflist next" },
-					{ "<C-p>",      ":cprev<cr>",          desc = "qflist prev" },
-					{ "<C-s>",      ":w<cr>",              desc = "save" },
-					{ "<leader>e",  ":Neotree toggle<cr>", desc = "tree" },
-					{ "<leader>t", nil, desc = "timew" },
-					{ "<leader>tb", ":TimewarriorStartPick<cr>", desc = "timew start" },
-					{ "<leader>td", ":TimewarriorToday<cr>", desc = "timew today" },
-					{ "<leader>te", ":TimewarriorStop<cr>", desc = "timew stop" },
-				},
-				{
-					mode = { "i" }, --insert mode
-					{ "<C-a>", "<Home>",  desc = "go home" },
-					{ "<C-b>", "<left>",  desc = "left" },
-					{ "<C-e>", "<End>",   desc = "go end" },
-					{ "<C-f>", "<right>", desc = "right" },
-				},
-				{
-					mode = { "t" }, --terminal mode
-					{ "<A-down>", "<C-\\><C-n><C-W>j",              desc = "window down" },
-					{ "<A-t>",    "<C-\\><C-n><Cmd>ToggleTerm<CR>", desc = "toggle terminal" },
-					{ "<A-up>",   "<C-\\><C-n><C-W>k",              desc = "window up" },
-					{ "<C-h>",    "<C-\\><C-n><C-W>h",              desc = "window left" },
-					{ "<C-j>",    "<C-\\><C-n><C-W>j",              desc = "window down" },
-					{ "<C-k>",    "<C-\\><C-n><C-W>k",              desc = "window up" },
-					{ "<C-l>",    "<C-\\><C-n><C-W>l",              desc = "window right" },
-					{ "<Esc>",    "<C-\\><C-n>",                    desc = "normal mode" },
-				}
-			})
+	end
+	-- Safety: if `vim.pack.add()` failed half way (bad clone, no remote, ...),
+	-- every installed plugin would look orphaned. Refuse to prune in that case.
+	if n_active ~= #specs then
+		error(('vim.pack.add() registered %d of %d specs; refusing to prune'):format(n_active, #specs))
+	end
+	return orphans
+end
+
+vim.api.nvim_create_user_command('PackClean', function(opts)
+	local done, orphans = pcall(pack_orphans)
+	if not done then
+		vim.notify('PackClean: ' .. tostring(orphans), vim.log.levels.ERROR)
+		return
+	end
+	if #orphans == 0 then
+		vim.notify('PackClean: no orphaned plugins', vim.log.levels.INFO)
+		return
+	end
+	table.sort(orphans)
+	local dir = vim.fs.joinpath(vim.fn.stdpath('data'), 'site', 'pack', 'core', 'opt')
+	if not opts.bang then
+		local prompt = ('PackClean: delete %d orphaned plugin(s) from %s?\n\n%s')
+			:format(#orphans, dir, table.concat(orphans, '\n'))
+		if vim.fn.confirm(prompt, '&Delete\n&Cancel', 2) ~= 1 then
+			vim.notify('PackClean: aborted', vim.log.levels.INFO)
+			return
 		end
+	end
+	local ok, err = pcall(vim.pack.del, orphans)
+	if not ok then
+		vim.notify('PackClean: ' .. tostring(err), vim.log.levels.ERROR)
+		return
+	end
+	vim.notify(('PackClean: removed %s'):format(table.concat(orphans, ', ')), vim.log.levels.INFO)
+end, { bang = true, desc = 'Delete installed plugins no longer in `specs`' })
+
+-- keymaps (lazy's `keys` entries; eager loading needs no stub handler)
+local map = function(lhs, rhs, desc) vim.keymap.set('n', lhs, rhs, { desc = desc }) end
+-- git
+map('<leader>cg', ':Gitsigns setqflist<cr>', 'git changes')
+map('[c', ':Gitsigns prev_hunk<cr>', 'prev hunk')
+map(']c', ':Gitsigns next_hunk<cr>', 'next hunk')
+map('go', ':Neogit kind=auto<cr>', 'git open')
+-- telescope
+map('<leader><space>', ':Telescope<cr>', 'telescope')
+map('<leader>F', ':Telescope find_files<cr>', 'ts: Find files')
+map('<leader>G', ':Telescope live_grep<cr>', 'ts: Live grep')
+map('<leader>W', ':Telescope lsp_dynamic_workspace_symbols<cr>', 'LSP: Workspace symbols')
+map('<leader>b', ':Telescope buffers<cr>', 'ts: buffers')
+map('<leader>o', ':Telescope oldfiles<cr>', 'ts: oldfiles')
+map('<leader>R', ':Telescope resume<cr>', 'ts: resume')
+map('<leader>s', ':Telescope lsp_document_symbols<cr>', 'LSP: Document Symbols')
+map('<leader>z', ':Telescope zoxide list<cr>', 'ts: zoxide list')
+-- terminal / misc
+map('<A-t>', ':ToggleTerm<cr>', 'toggle terminal')
+map('<leader>T', ':ToggleTerm<cr>', 'toggle terminal')
+map('p', ":lua require('nvim-clean-paste').custom_paste()<cr>", 'clean paste')
+
+-- setup (lazy's `opts` / `config` hooks, in dependency order)
+-- theme
+require('onedarkpro').setup({
+	options = { transparency = false },
+})
+local function apply_theme()
+	local ok, err = pcall(function()
+		if vim.o.background == 'dark' then
+			vim.cmd.colorscheme('onedark')
+		else
+			vim.cmd.colorscheme('onelight')
+		end
+	end)
+	if not ok then vim.notify('onedarkpro: ' .. err, vim.log.levels.WARN) end
+end
+apply_theme()
+vim.api.nvim_create_autocmd('OptionSet', {
+	pattern = 'background',
+	callback = apply_theme,
+})
+
+require('gitsigns').setup()
+require('neogit').setup({})
+require('neo-tree').setup({ sources = { 'filesystem', 'buffers', 'git_status', 'netman.ui.neo-tree' } })
+require('toggleterm').setup()
+require('fidget').setup({ notification = { override_vim_notify = true, }, })
+
+-- telescope
+local l = require("telescope.actions.layout")
+local t = require('telescope')
+t.setup {
+	defaults = {
+		mappings = {
+			n = { ["<M-p>"] = l.toggle_preview },
+			i = { ["<M-p>"] = l.toggle_preview },
+		},
+		file_ignore_patterns = { "%.jpg", "%.jpeg", "%.png", "%.otf", "%.ttf", ".git" },
+		prompt_prefix = "   ",
+		selection_caret = "  ",
+		entry_prefix = "  ",
+		layout_strategy = "flex",
+		layout_config = { horizontal = { preview_width = 0.6, }, },
 	},
-},
+	extensions = {
+		zoxide = {},
+		["ui-select"] = { require("telescope.themes").get_dropdown { }}
+	},
+}
+t.load_extension("ui-select")
+t.load_extension("zoxide")
+
+-- aerial (LSP backend: does not need a treesitter parser)
+local kmap=vim.api.nvim_buf_set_keymap
+require('aerial').setup(
 	{
-		rocks = {
-			enabled = false,
-		},
-		performance = {
-			rtp = {
-				disabled_plugins = {
-					"gzip",
-					"matchit",
-					"matchparen",
-					"netrwPlugin",
-					"tarPlugin",
-					"tohtml",
-					"tutor",
-					"zipPlugin",
-				},
-			},
-		},
+		backends = { "lsp" },
+		on_attach = function(bufnr)
+			kmap(bufnr, 'n', '<leader>az', '<cmd>AerialToggle!<CR>', {})
+			kmap(bufnr, 'n', '{', '<cmd>AerialPrev<CR>', {})
+			kmap(bufnr, 'n', '}', '<cmd>AerialNext<CR>', {})
+		end
+	})
+
+-- conform
+require('conform').setup({
+	formatters_by_ft = fmt_by_ft,
+	default_format_opts = { lsp_format = "fallback" },
+})
+-- make = / =% / =G use conform (which uses LSP for lua/c/cpp)
+vim.o.formatexpr = "v:lua.require'conform'.formatexpr()"
+
+-- statusline (after the theme so lualine's 'auto' picks up onedark)
+local lualine_y = { 'progress' }
+if has_timew then table.insert(lualine_y, 'timewarrior') end
+require('lualine').setup({
+	options = { globalstatus = true, component_separators = '', section_separators = '' },
+	extensions = { 'aerial', 'fugitive', 'toggleterm', 'quickfix' },
+	sections = {
+		lualine_c = { 'hostname', { 'filename', path = 1 }, 'aerial' },
+		lualine_y = lualine_y,
 	}
-)
+})
+
+-- desktop dark mode
+if has_auto_dark then
+	require('auto-dark-mode').setup({
+		set_dark_mode  = function() vim.o.background = 'dark' end,
+		set_light_mode = function() vim.o.background = 'light' end,
+		update_interval = 3000,
+	})
+end
+
+-- which-key
+local wk = require("which-key")
+if g.neovide then
+	local zm = function() g.neovide_scale_factor = g.neovide_scale_factor - 0.1 end
+	local zp = function() g.neovide_scale_factor = g.neovide_scale_factor + 0.1 end
+	local zr = function() g.neovide_scale_factor = 1 end
+	local fs = function() g.neovide_fullscreen = not g.neovide_fullscreen end
+	wk.add({
+		{ "<C-ScrollWheelDown>", zm, desc = "neovide: zoom --" },
+		{ "<C-ScrollWheelUp>",   zp, desc = "neovide: zoom ++" },
+		{ "zm",                  zm, desc = "neovide: zoom --" },
+		{ "zp",                  zp, desc = "neovide: zoom ++" },
+		{ "zr",                  zr, desc = "neovide: zoom reset" },
+		{ "<F11>",               fs, desc = "neovide: toggle fullscreen" },
+	})
+end
+wk.add({
+	{
+		mode = { "n" }, --normal mode
+		{ "\\b",":let &background=(&background==#'dark'?'light':'dark')<cr>",desc="toggle background" },
+		{ "<A-down>",   ":wincmd j<cr>",       desc = "window down" },
+		{ "<A-left>",   ":wincmd h<cr>",       desc = "window left" },
+		{ "<A-right>",  ":wincmd l<cr>",       desc = "window right" },
+		{ "<A-up>",     ":wincmd k<cr>",       desc = "window up" },
+		{ "<AS-down>",  ":wincmd -<cr>",       desc = "resize window down" },
+		{ "<AS-left>",  ":wincmd <<cr>",       desc = "resize window left" },
+		{ "<AS-right>", ":wincmd ><cr>",       desc = "resize window right" },
+		{ "<AS-up>",    ":wincmd +<cr>",       desc = "resize window up" },
+		{ "<C-n>",      ":cnext<cr>",          desc = "qflist next" },
+		{ "<C-p>",      ":cprev<cr>",          desc = "qflist prev" },
+		{ "<C-s>",      ":w<cr>",              desc = "save" },
+		{ "<leader>e",  ":Neotree toggle<cr>", desc = "tree" },
+	},
+	{
+		mode = { "i" }, --insert mode
+		{ "<C-a>", "<Home>",  desc = "go home" },
+		{ "<C-b>", "<left>",  desc = "left" },
+		{ "<C-e>", "<End>",   desc = "go end" },
+		{ "<C-f>", "<right>", desc = "right" },
+	},
+	{
+		mode = { "t" }, --terminal mode
+		{ "<A-down>", "<C-\\><C-n><C-W>j",              desc = "window down" },
+		{ "<A-t>",    "<C-\\><C-n><Cmd>ToggleTerm<CR>", desc = "toggle terminal" },
+		{ "<A-up>",   "<C-\\><C-n><C-W>k",              desc = "window up" },
+		{ "<C-h>",    "<C-\\><C-n><C-W>h",              desc = "window left" },
+		{ "<C-j>",    "<C-\\><C-n><C-W>j",              desc = "window down" },
+		{ "<C-k>",    "<C-\\><C-n><C-W>k",              desc = "window up" },
+		{ "<C-l>",    "<C-\\><C-n><C-W>l",              desc = "window right" },
+		{ "<Esc>",    "<C-\\><C-n>",                    desc = "normal mode" },
+	}
+})
+-- timew mappings only exist when the plugin is installed
+if has_timew then
+	wk.add({
+		mode = { 'n' },
+		{ '<leader>t', nil, desc = 'timew' },
+		{ '<leader>tb', ':TimewarriorStartPicker<cr>', desc = 'timew start' },
+		{ '<leader>td', ':TimewarriorToday<cr>', desc = 'timew today' },
+		{ '<leader>te', ':TimewarriorStop<cr>', desc = 'timew stop' },
+	})
+end
+-- treesitter / LSP features (no nvim-treesitter plugin)
+-- Parsers live in stdpath('data')/site/parser, queries come from the runtime.
+-- Highlighting is treesitter, refined by LSP semantic tokens where the server has them.
+-- Folds use treesitter when a parser exists, otherwise LSP `foldingRange`.
+-- Completion is LSP-driven with autotrigger (see LspAttach below).
+vim.treesitter.language.register('bash', 'sh')
+vim.treesitter.language.register('json', 'jsonc') -- .json is mapped to filetype jsonc
+
+--- Point a buffer's windows at the best available fold provider.
+local apply_foldexpr = function(buf)
+	local expr
+	if pcall(vim.treesitter.get_parser, buf) then
+		expr = 'v:lua.vim.treesitter.foldexpr()'
+	elseif #vim.lsp.get_clients({ bufnr = buf, method = 'textDocument/foldingRange' }) > 0 then
+		expr = 'v:lua.vim.lsp.foldexpr()'
+	else
+		return
+	end
+	for _, win in ipairs(vim.fn.win_findbuf(buf)) do
+		vim.wo[win].foldmethod = 'expr'
+		vim.wo[win].foldexpr = expr
+	end
+end
+
+vim.api.nvim_create_autocmd('FileType', {
+	group = vim.api.nvim_create_augroup('ts-auto-start', { clear = true }),
+	callback = function(ctx)
+		pcall(vim.treesitter.start, ctx.buf)
+		apply_foldexpr(ctx.buf)
+	end,
+})
 -- unfinished business
 -- basic
 o.mouse = 'a'
@@ -569,7 +437,7 @@ if not has_display then
     }
   end
 end
-opt.swapfile = false
+o.swapfile = false
 o.undofile = true
 o.cmdheight = 1
 o.showmode = false
@@ -600,6 +468,7 @@ o.smartindent = true
 o.showmatch = true
 o.smartcase = true
 opt.whichwrap:append "<>[]hl"
+opt.completeopt = { 'menu', 'menuone', 'noselect', 'popup' } -- built-in LSP completion (no nvim-cmp)
 -- remove intro
 opt.shortmess:append "sI"
 g.loaded_node_provider = 0
@@ -651,7 +520,7 @@ vim.api.nvim_create_autocmd('WinResized', {
 vim.api.nvim_create_autocmd('TextYankPost', {
 	desc = 'Highlight on yank',
 	callback = function()
-		vim.hl.on_yank({ higroup = 'Visual', timeout = 300 })
+		vim.hl.hl_op({ higroup = 'Visual', timeout = 300 })
 	end,
 	group = user_group,
 	pattern = '*',
@@ -670,6 +539,17 @@ vim.api.nvim_create_autocmd('LspAttach', {
 	callback = function(args)
 		-- re-assert conform's formatexpr; vim.lsp.set_defaults() overrides it on every attach
 		vim.bo[args.buf].formatexpr = "v:lua.require'conform'.formatexpr()"
+		-- completion: drive the built-in completion menu from LSP, if it can complete
+		local client = vim.lsp.get_client_by_id(args.data.client_id)
+		if client and client:supports_method('textDocument/completion', args.buf) then
+			vim.lsp.completion.enable(true, client.id, args.buf, { autotrigger = true })
+		end
+		-- highlighting: semantic tokens refine (or replace) treesitter colours
+		if client and client:supports_method('textDocument/semanticTokens/full', args.buf) then
+			vim.lsp.semantic_tokens.enable(true, { bufnr = args.buf, client_id = client.id })
+		end
+		-- folds: fall back to LSP ranges when no treesitter parser is installed
+		apply_foldexpr(args.buf)
 		local nset = function(keys, func, desc)
 			vim.keymap.set('n', keys, func, { buf = args.buf, silent = true, desc = desc })
 		end
@@ -698,14 +578,6 @@ vim.api.nvim_create_autocmd('LspAttach', {
 				vim.diagnostic.enable()
 			end
 		end, 'toggle diagnostic')
-		local cmp = require('cmp')
-		local sources = cmp.get_config().sources
-		for i = #sources, 1, -1 do
-			if sources[i].name == 'buffer' then
-				table.remove(sources, i)
-			end
-		end
-		cmp.setup.buffer({ sources = sources })
 	end,
 })
 
@@ -720,8 +592,8 @@ vim.filetype.add({
 		[".clang.*"] = "yaml",
 	}
 })
--- lsp & cmp setup
-vim.lsp.enable(ft.lsps)
+-- lsp setup
+vim.lsp.enable(lsp_clients)
 vim.api.nvim_create_user_command("LspInfo", ":checkhealth vim.lsp", { desc = "Check LSP" })
 -- dispatch left of the dial
 vim.api.nvim_set_hl(0, 'NeoTreeNormal', { bg = 'NONE' })
@@ -744,7 +616,9 @@ vim.diagnostic.config({
 		source = "if_many"
 	},
 })
-vim.opt.foldenable     = false
+-- folds available (treesitter, or LSP `foldingRange` for parser-less buffers),
+-- but everything starts open: foldlevelstart=99 means no buffer opens folded.
+vim.opt.foldenable     = true
 vim.opt.foldlevel      = 99
 vim.opt.foldlevelstart = 99
 
