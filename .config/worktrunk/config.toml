@@ -28,7 +28,7 @@
 # # Inside the repository
 # # Creates: ~/code/myproject/.worktrees/feature-auth
 # worktree-path = "{{ repo_path }}/.worktrees/{{ branch | sanitize }}"
-worktree-path = "{{ repo_path }}/{{ branch | sanitize }}"
+worktree-path = "{{ repo_path }}.worktrees/{{ branch | sanitize }}"
 skip-commit-generation-prompt = true
 
 [projects]
