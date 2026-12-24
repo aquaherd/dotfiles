@@ -76,6 +76,21 @@ chroot_upgrade()
 	return "$status"
 }
 
+flatpak_upgrade()
+{
+	if [ -n "$flatpak_done" ]; then
+		return 0
+	fi
+	flatpak_done=1
+	if ! command -v flatpak > /dev/null; then
+		return 0
+	fi
+	if ! flatpak update -y; then
+		return 1
+	fi
+	flatpak uninstall --unused --assumeyes
+}
+
 local_upgrade() 
 {
 	u=""
@@ -92,6 +107,7 @@ local_upgrade()
 		fi
 		break
 	done
+	flatpak_upgrade || return 1
 	build-uefi.sh
 }
 
@@ -139,18 +155,13 @@ chroot_upgrade_all()
 		echo "*** $basename end ***"
 		echo
 	done
-	if command -v flatpak > /dev/null; then
-		flatpak update -y || result=1
-		if [ "$result" = "0" ]; then
-			flatpak uninstall --unused --assumeyes || result=1
-		fi
-	fi
+	flatpak_upgrade || result=1
 	return "$result"
 }
 
 usage() 
 {
-	echo "Usage: $basename all | [partition]"
+	echo "Usage: $basename [local | all | partition...]"
 }
 
 chroot_upgrade_args() 
@@ -170,7 +181,7 @@ chroot_upgrade_args()
 }
 
 case $1 in
-	"") usage ;;
+	""|local) check_esp && local_upgrade ;;
 	all) check_esp && chroot_upgrade_all ;;
 	*) check_esp && chroot_upgrade_args "$@" ;;
 esac
