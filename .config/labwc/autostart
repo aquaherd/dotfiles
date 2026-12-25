@@ -1,39 +1,7 @@
-#!/bin/bash 
-PATH+=:~/.local/bin
-export PATH
-# shellcheck source=../../.local/lib/dmenu-lib.sh
-rm $XDG_RUNTIME_DIR/labwc/cache/*.pid
-. ~/.local/lib/dmenu-lib.sh
-autostart_common
-
-# code, etc
-export ELECTRON_OZONE_PLATFORM_HINT=auto
-export MOZ_ENABLE_WAYLAND=1
-
-# themes
-gset gtk-theme 'Dracula'
-gset icon-theme 'Dracula'
-gset font-name 'Liberation Sans Narow 13'
-gset cursor-theme 'Adwaita'
-
-# start i3-autotiling
-start foot --server
-start gammastep-indicator
-start mako 
-start kanshi
-
-# X11
-start xsettingsd
-start_oneshot xrdb -merge ~/.Xresources
-start_oneshot swww-daemon
-
-# alpine linux specials
-if [ -x /usr/libexec/pipewire-launcher ]; then
-	/usr/libexec/pipewire-launcher
-fi
-
-# policy kit, if exists
-if [ -x /usr/local/libexec/xfce-polkit ]; then
-	/usr/local/libexec/xfce-polkit &
-fi
-
+#!/bin/sh
+( while [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.3; done
+  exec xfsettingsd ) >/tmp/wl-xfsettingsd.log 2>&1 &
+( while [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.3; done
+  exec xfce4-panel --disable-wm-check ) >/tmp/wl-panel.log 2>&1 &
+( while [ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do sleep 0.3; done
+  exec wayvnc 127.0.0.1 5902 ) >/tmp/wayvnc.log 2>&1 &
