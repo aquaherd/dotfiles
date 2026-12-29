@@ -108,7 +108,12 @@ local_upgrade()
 		break
 	done
 	flatpak_upgrade || return 1
-	build-uefi.sh
+	if [ -d /sys/firmware/efi ] &&
+		! findmnt -rn -M /boot/efi -t vfat -O rw >/dev/null; then
+		echo "Skipping EFI image update: /boot/efi is not mounted read-write as vfat." >&2
+	else
+		build-uefi.sh || return 1
+	fi
 }
 
 chroot_upgrade_one() 
@@ -181,7 +186,7 @@ chroot_upgrade_args()
 }
 
 case $1 in
-	""|local) check_esp && local_upgrade ;;
+	""|local) local_upgrade ;;
 	all) check_esp && chroot_upgrade_all ;;
 	*) check_esp && chroot_upgrade_args "$@" ;;
 esac
